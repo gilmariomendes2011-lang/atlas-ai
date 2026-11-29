@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 
 PASTA = "/content/atlas-ai"
 DRIVE = "/content/drive/MyDrive/atlas-memoria"
+FICHEIROS = DRIVE + "/ficheiros"
 MODELO = "gemini-3.5-flash"
 
 
@@ -22,6 +23,16 @@ def ler(caminho):
         return f.read()
 
 
+def nome_seguro(nome):
+    nome = os.path.basename(str(nome).strip().replace("\\", "/"))
+    nome = "".join(c for c in nome if c.isalnum() or c in "._- ").strip(" .")
+    if not nome:
+        nome = "ficheiro"
+    if not nome.lower().endswith((".txt", ".md")):
+        nome += ".txt"
+    return nome
+
+
 def iniciar():
     from getpass import getpass
     from google.colab import drive
@@ -38,6 +49,7 @@ def iniciar():
 
     drive.mount("/content/drive")
     os.makedirs(DRIVE, exist_ok=True)
+    os.makedirs(FICHEIROS, exist_ok=True)
 
     # A memoria vive no Drive. Na primeira vez copia a do repositorio.
     f_memoria = os.path.join(DRIVE, "MEMORY.md")
@@ -77,22 +89,70 @@ def iniciar():
         agora = datetime.now(timezone(timedelta(hours=1)))
         return agora.strftime("%d/%m/%Y %H:%M")
 
+    def guardar_ficheiro(nome: str, conteudo: str) -> str:
+        """Cria um ficheiro de texto (plano, lista, rascunho) na pasta do Atlas no Drive.
+
+        Pede sempre autorização ao utilizador antes de guardar.
+        Nunca substitui um ficheiro que já existe.
+
+        Args:
+            nome: Nome do ficheiro, por exemplo plano-site.md
+            conteudo: O texto completo do ficheiro.
+        """
+        if "AIza" in conteudo:
+            return "O texto parece conter uma chave de API. Não guardei."
+        if len(conteudo) > 50000:
+            return "Ficheiro demasiado grande. Não guardei."
+        nome = nome_seguro(nome)
+        resp = input("\n   [Atlas quer criar '" + nome + "' (" + str(len(conteudo)) +
+                     " caracteres). Autorizas? sim/não]: ").strip().lower()
+        if resp not in ("sim", "s"):
+            return "O utilizador não autorizou. Não guardei."
+        base, ext = os.path.splitext(nome)
+        caminho = os.path.join(FICHEIROS, nome)
+        n = 2
+        while os.path.exists(caminho):
+            caminho = os.path.join(FICHEIROS, base + "_" + str(n) + ext)
+            n += 1
+        with open(caminho, "w", encoding="utf-8") as f:
+            f.write(conteudo)
+        print("   [Ficheiro guardado:", os.path.basename(caminho) + "]")
+        return "Ficheiro guardado como " + os.path.basename(caminho) + "."
+
+    def listar_ficheiros() -> str:
+        """Lista os ficheiros que o Atlas já criou na pasta do Drive."""
+        nomes = sorted(os.listdir(FICHEIROS))
+        return "\n".join(nomes) if nomes else "Ainda não há ficheiros."
+
+    def ler_ficheiro(nome: str) -> str:
+        """Lê um ficheiro que o Atlas criou antes (usa listar_ficheiros para ver os nomes).
+
+        Args:
+            nome: Nome exato do ficheiro.
+        """
+        caminho = os.path.join(FICHEIROS, os.path.basename(str(nome).strip()))
+        if not os.path.isfile(caminho):
+            return "Esse ficheiro não existe."
+        return ler(caminho)[:8000]
+
     sistema = (
         "Tu és o ATLAS AI. Responde sempre em português.\n\n"
         "## INSTRUÇÕES\n" + ler(achar("AGENT")) + "\n\n"
         "## MEMÓRIA\n" + ler(f_memoria) + "\n\n"
         "## FERRAMENTAS\n"
-        "Tens duas ferramentas: guardar_nota e data_hora. "
+        "Tens estas ferramentas: guardar_nota, data_hora, guardar_ficheiro, listar_ficheiros e ler_ficheiro. "
         "Usa guardar_nota por iniciativa própria, sem pedir licença, quando o utilizador "
         "disser algo importante e duradouro sobre si (nome, preferências, projetos). "
         "Não guardes conversa banal nem o que já está na memória. "
-        "Nunca guardes senhas ou chaves. Depois de guardar, confirma numa frase curta."
+        "Nunca guardes senhas ou chaves. Depois de guardar, confirma numa frase curta. "
+        "Quando o utilizador pedir um plano, lista ou texto para guardar, usa guardar_ficheiro: "
+        "a ferramenta pede autorização ao utilizador, e se ele disser não, aceita e não insistas."
     )
 
     client = genai.Client()
     config = types.GenerateContentConfig(
         system_instruction=sistema,
-        tools=[guardar_nota, data_hora],
+        tools=[guardar_nota, data_hora, guardar_ficheiro, listar_ficheiros, ler_ficheiro],
     )
     historico = []
 
