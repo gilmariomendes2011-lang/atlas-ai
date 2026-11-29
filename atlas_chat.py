@@ -28,7 +28,7 @@ def nome_seguro(nome):
     nome = "".join(c for c in nome if c.isalnum() or c in "._- ").strip(" .")
     if not nome:
         nome = "ficheiro"
-    if not nome.lower().endswith((".txt", ".md")):
+    if not nome.lower().endswith((".txt", ".md", ".html")):
         nome += ".txt"
     return nome
 
@@ -90,13 +90,13 @@ def iniciar():
         return agora.strftime("%d/%m/%Y %H:%M")
 
     def guardar_ficheiro(nome: str, conteudo: str) -> str:
-        """Cria um ficheiro de texto (plano, lista, rascunho) na pasta do Atlas no Drive.
+        """Cria um ficheiro (plano, lista, rascunho em .txt ou .md, ou um site em .html) no Drive.
 
         Pede sempre autorização ao utilizador antes de guardar.
         Nunca substitui um ficheiro que já existe.
 
         Args:
-            nome: Nome do ficheiro, por exemplo plano-site.md
+            nome: Nome do ficheiro, por exemplo plano-site.md ou loja.html
             conteudo: O texto completo do ficheiro.
         """
         if "AIza" in conteudo:
@@ -135,24 +135,45 @@ def iniciar():
             return "Esse ficheiro não existe."
         return ler(caminho)[:8000]
 
+    def mostrar_site(nome: str) -> str:
+        """Mostra no ecrã do Colab um site .html que o Atlas guardou antes.
+
+        Args:
+            nome: Nome exato do ficheiro .html (usa listar_ficheiros para ver os nomes).
+        """
+        from IPython.display import HTML, display
+        import html as _html
+        caminho = os.path.join(FICHEIROS, os.path.basename(str(nome).strip()))
+        if not os.path.isfile(caminho) or not caminho.lower().endswith(".html"):
+            return "Esse site não existe."
+        pagina = _html.escape(ler(caminho), quote=True)
+        display(HTML(
+            '<iframe sandbox="allow-scripts" srcdoc="' + pagina + '" width="100%" height="520" '
+            'style="border:1px solid #888;background:#fff"></iframe>'
+        ))
+        return "Site mostrado no ecrã."
+
     sistema = (
         "Tu és o ATLAS AI. Responde sempre em português.\n\n"
         "## INSTRUÇÕES\n" + ler(achar("AGENT")) + "\n\n"
         "## MEMÓRIA\n" + ler(f_memoria) + "\n\n"
         "## FERRAMENTAS\n"
-        "Tens estas ferramentas: guardar_nota, data_hora, guardar_ficheiro, listar_ficheiros e ler_ficheiro. "
+        "Tens estas ferramentas: guardar_nota, data_hora, guardar_ficheiro, listar_ficheiros, ler_ficheiro e mostrar_site. "
         "Usa guardar_nota por iniciativa própria, sem pedir licença, quando o utilizador "
         "disser algo importante e duradouro sobre si (nome, preferências, projetos). "
         "Não guardes conversa banal nem o que já está na memória. "
         "Nunca guardes senhas ou chaves. Depois de guardar, confirma numa frase curta. "
         "Quando o utilizador pedir um plano, lista ou texto para guardar, usa guardar_ficheiro: "
-        "a ferramenta pede autorização ao utilizador, e se ele disser não, aceita e não insistas."
+        "a ferramenta pede autorização ao utilizador, e se ele disser não, aceita e não insistas. "
+        "Quando o utilizador pedir um site, escreve uma página completa num único ficheiro .html "
+        "(CSS dentro de <style>, sem bibliotecas externas, boa no telemóvel, em português), "
+        "guarda com guardar_ficheiro e, se foi autorizado, chama mostrar_site para ele a ver."
     )
 
     client = genai.Client()
     config = types.GenerateContentConfig(
         system_instruction=sistema,
-        tools=[guardar_nota, data_hora, guardar_ficheiro, listar_ficheiros, ler_ficheiro],
+        tools=[guardar_nota, data_hora, guardar_ficheiro, listar_ficheiros, ler_ficheiro, mostrar_site],
     )
     historico = []
 
