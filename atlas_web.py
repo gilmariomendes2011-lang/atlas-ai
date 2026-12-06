@@ -112,6 +112,28 @@ def ligar_cofre(atlas, cofre):
     atlas["responder"], atlas["botao"] = responder_e_guardar, botao_e_guardar
 
 
+class _Modelos:
+    """Regista o erro verdadeiro do Gemini e, se o servidor dele falhar,
+    tenta o modelo de reserva."""
+
+    def __init__(self, modelos, errors, reserva):
+        self.modelos, self.errors, self.reserva = modelos, errors, reserva
+
+    def generate_content(self, model, contents, config=None):
+        try:
+            return self.modelos.generate_content(model=model, contents=contents, config=config)
+        except Exception as e:
+            print("Erro do Gemini com " + str(model) + ":", repr(e)[:600], flush=True)
+            if isinstance(e, self.errors.ServerError) and model != self.reserva:
+                return self.generate_content(self.reserva, contents, config)
+            raise
+
+
+class _Cliente:
+    def __init__(self, client, errors, reserva):
+        self.models = _Modelos(client.models, errors, reserva)
+
+
 def main():
     import gradio as gr
     from google import genai
@@ -128,7 +150,8 @@ def main():
         with open(F_MEMORIA, "w", encoding="utf-8") as f:
             f.write(ler(achar("MEM")))
 
-    atlas = atlas_app2.criar_atlas(genai.Client(), types, errors, F_MEMORIA, FICHEIROS)
+    client = _Cliente(genai.Client(), errors, atlas_app2.MODELO_RESERVA)
+    atlas = atlas_app2.criar_atlas(client, types, errors, F_MEMORIA, FICHEIROS)
     ligar_cofre(atlas, cofre)
     app = atlas_app2.construir(gr, atlas)
     app.queue().launch(server_name="0.0.0.0",
